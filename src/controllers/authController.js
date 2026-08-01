@@ -67,16 +67,25 @@ export async function registro(req, res) {
 
     const usuarioId = nuevoUsuario.rows[0].id;
 
-    // Todo usuario nuevo entra con el rol "Usuario" por defecto
+    // El primer usuario que se registra en todo el sistema entra como
+    // Administrador (bootstrap inicial, para no quedarte sin forma de
+    // aprobar eventos ni gestionar roles). Todos los que siguen entran
+    // con el rol "Usuario" por defecto.
+    const totalUsuarios = await pool.query("SELECT COUNT(*) FROM usuarios");
+    const esPrimerUsuario = Number(totalUsuarios.rows[0].count) === 1; // ya se insertó el nuevo arriba
+
+    const rolAsignado = esPrimerUsuario ? "Administrador" : "Usuario";
+
     await pool.query(
       `INSERT INTO usuario_rol (usuario_id, rol_id)
-       SELECT $1, id FROM roles WHERE nombre = 'Usuario'`,
-      [usuarioId]
+       SELECT $1, id FROM roles WHERE nombre = $2`,
+      [usuarioId, rolAsignado]
     );
 
     return res.status(201).json({
       mensaje: "Usuario registrado correctamente.",
       usuario: nuevoUsuario.rows[0],
+      rol: rolAsignado,
     });
   } catch (error) {
     console.error("Error en registro:", error);
