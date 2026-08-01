@@ -1,0 +1,160 @@
+import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
+import pool from "../config/db.js";
+
+const SALT_ROUNDS = 10; // qué tan "costoso" es calcular el hash, 10 es el estándar recomendado
+
+// -------------------------------------------------------
+// Trae los roles y permisos de un usuario, ya "aplanados"
+// en un solo arreglo de nombres, para meterlos al token.
+// -------------------------------------------------------
+async function obtenerRolesYPermisos(usuarioId) {
+  const rolesResult = await pool.query(
+    `SELECT r.nombre
+     FROM roles r
+     JOIN usuario_rol ur ON ur.rol_id = r.id
+     WHERE ur.usuario_id = $1`,
+    [usuarioId]
+  );
+
+  const permisosResult = await pool.query(
+    `SELECT DISTINCT p.nombre
+     FROM permisos p
+     JOIN rol_permiso rp ON rp.permiso_id = p.id
+     JOIN usuario_rol ur ON ur.rol_id = rp.rol_id
+     WHERE ur.usuario_id = $1`,
+    [usuarioId]
+  );
+
+  return {
+    roles: rolesResult.rows.map((r) => r.nombre),
+    permisos: permisosResult.rows.map((p) => p.nombre),
+  };
+}
+
+// -------------------------------------------------------
+// POST /api/auth/registro
+// -------------------------------------------------------
+export async function registro(req, res) {
+  const { nombre, email, password } = req.body;
+
+  // Validación de credenciales básica
+  if (!nombre || !email || !password) {
+    return res.status(400).json({ error: "Nombre, email y password son obligatorios." });
+  }
+  if (password.length < 6) {
+    return res.status(400).json({ error: "El password debe tener al menos 6 caracteres." });
+  }
+
+  try {
+    const existente = await pool.query("SELECT id FROM usuarios WHERE email = $1", [email]);
+    if (existente.rows.length > 0) {
+      // No decimos "el email ya existe" con detalle para no dar pistas a un atacante
+      // sobre qué correos están registrados, pero aquí sí es razonable avisar
+      // porque es un registro, no un login.
+      return res.status(409).json({ error: "Ese correo ya está registrado." });
+    }
+
+    // --- Hash de la contraseña ---
+    const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
+
+    const nuevoUsuario = await pool.query(
+      `INSERT INTO usuarios (nombre, email, password_hash)
+       VALUES ($1, $2, $3)
+       RETURNING id, nombre, email, creado_en`,
+      [nombre, email, passwordHash]
+    );
+
+    const usuarioId = nuevoUsuario.rows[0].id;
+
+    // Todo usuario nuevo entra con el rol "Usuario" por defecto
+    await pool.query(
+      `INSERT INTO usuario_rol (usuario_id, rol_id)
+       SELECT $1, id FROM roles WHERE nombre = 'Usuario'`,
+      [usuarioId]
+    );
+
+    return res.status(201).json({
+      mensaje: "Usuario registrado correctamente.",
+      usuario: nuevoUsuario.rows[0],
+    });
+  } catch (error) {
+    console.error("Error en registro:", error);
+    return res.status(500).json({ error: "Error interno al registrar el usuario." });
+  }
+}
+
+// -------------------------------------------------------
+// POST /api/auth/login
+// -------------------------------------------------------
+export async function login(req, res) {
+  const { email, password } = req.body;
+
+  if (!email || !password) {
+    return res.status(400).json({ error: "Email y password son obligatorios." });
+  }
+
+  try {
+    const resultado = await pool.query(
+      "SELECT id, nombre, email, password_hash, activo FROM usuarios WHERE email = $1",
+      [email]
+    );
+
+    // Mensaje genérico a propósito: no decimos si falló porque el correo
+    // no existe o porque el password está mal. Así un atacante no puede
+    // usar el mensaje de error para adivinar qué correos existen.
+    const credencialesInvalidas = () =>
+      res.status(401).json({ error: "Correo o contraseña incorrectos." });
+
+    if (resultado.rows.length === 0) {
+      return credencialesInvalidas();
+    }
+
+    const usuario = resultado.rows[0];
+
+    if (!usuario.activo) {
+      return res.status(403).json({ error: "Esta cuenta está deshabilitada." });
+    }
+
+    const passwordValido = await bcrypt.compare(password, usuario.password_hash);
+    if (!passwordValido) {
+      return credencialesInvalidas();
+    }
+
+    const { roles, permisos } = await obtenerRolesYPermisos(usuario.id);
+
+    const token = jwt.sign(
+      {
+        id: usuario.id,
+        nombre: usuario.nombre,
+        email: usuario.email,
+        roles,
+        permisos,
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: process.env.JWT_EXPIRES_IN || "1h" }
+    );
+
+    return res.json({
+      mensaje: "Login exitoso.",
+      token,
+      usuario: { id: usuario.id, nombre: usuario.nombre, email: usuario.email, roles, permisos },
+    });
+  } catch (error) {
+    console.error("Error en login:", error);
+    return res.status(500).json({ error: "Error interno al iniciar sesión." });
+  }
+}
+
+// -------------------------------------------------------
+// POST /api/auth/logout
+// -------------------------------------------------------
+// Con JWT no hay "sesión" guardada en el servidor que borrar:
+// el logout real ocurre en el frontend, borrando el token guardado
+// (por ejemplo de memoria/estado de React, nunca en localStorage
+// si se puede evitar, por temas de seguridad ante ataques XSS).
+// Este endpoint existe para que el flujo sea explícito y quede
+// documentado como parte de la práctica.
+export async function logout(req, res) {
+  return res.json({ mensaje: "Sesión cerrada. Elimina el token del lado del cliente." });
+}
