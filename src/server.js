@@ -14,6 +14,10 @@ dotenv.config();
 
 const app = express();
 
+// Render pone un proxy delante de la app: sin esto, Express ve la IP del
+// proxy en vez de la del cliente y el rate limit trata a todos como uno solo.
+app.set("trust proxy", 1);
+
 // Helmet agrega headers de seguridad (evita clickjacking, MIME sniffing, etc.)
 app.use(helmet());
 
