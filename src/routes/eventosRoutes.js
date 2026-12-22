@@ -317,6 +317,27 @@ router.get(
 });
 
 // ============================================
+// GET /eventos/reloj - Público, para la app de Wear OS
+// Los próximos 5 eventos aprobados (de hoy en adelante), solo con los
+// campos que muestra el reloj. Va ANTES de /:id por la misma razón que /mias.
+// ============================================
+router.get("/reloj", async (req, res) => {
+  try {
+    const resultado = await pool.query(
+      `SELECT id, nombre, fecha_inicio, categoria
+       FROM eventos
+       WHERE estado = 'aprobado' AND fecha_inicio >= CURRENT_DATE
+       ORDER BY fecha_inicio ASC
+       LIMIT 5`
+    );
+    res.json(resultado.rows);
+  } catch (error) {
+    console.error("Error al obtener eventos para el reloj:", error);
+    res.status(500).json({ mensaje: "Error al obtener eventos" });
+  }
+});
+
+// ============================================
 // GET /eventos/mias - Eventos del usuario logueado, sin importar estado
 // Va ANTES de /:id: como "mias" es un solo segmento igual que :id,
 // si quedara después, Express probaría matchear "mias" como :id,
