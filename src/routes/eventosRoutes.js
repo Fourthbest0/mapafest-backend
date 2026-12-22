@@ -341,6 +341,9 @@ router.get(
 
 // ============================================
 // GET /eventos/:id - Detalle de un evento
+// Los aprobados son públicos. Los pendientes/rechazados solo los ve su
+// dueño o quien tenga aprobar_eventos; a los demás les respondemos 404,
+// como si no existiera.
 // ============================================
 router.get(
   "/:id",
@@ -358,7 +361,21 @@ router.get(
       return res.status(404).json({ mensaje: "Evento no encontrado" });
     }
 
-    res.json(resultado.rows[0]);
+    const evento = resultado.rows[0];
+    if (evento.estado === "aprobado") {
+      return res.json(evento);
+    }
+
+    // No aprobado: pedimos token (verificarToken responde 401 si falta o
+    // es inválido) y luego revisamos si es el dueño o tiene el permiso.
+    return verificarToken(req, res, () => {
+      const esDueno = evento.organizador_id === req.usuario.id;
+      const puedeAprobar = (req.usuario.permisos || []).includes("aprobar_eventos");
+      if (!esDueno && !puedeAprobar) {
+        return res.status(404).json({ mensaje: "Evento no encontrado" });
+      }
+      res.json(evento);
+    });
   } catch (error) {
     console.error("Error al obtener evento:", error);
     res.status(500).json({ mensaje: "Error al obtener el evento" });
