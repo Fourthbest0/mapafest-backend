@@ -81,11 +81,28 @@ router.post(
     try {
       const { evento_id, calificacion, comentario } = req.body;
 
+      // Solo se puede calificar un evento que ya terminó (fecha_fin si
+      // existe, si no fecha_inicio). Así nadie puede precalificar.
+      const evento = await pool.query(
+        `SELECT id, COALESCE(fecha_fin, fecha_inicio) AS termino
+         FROM eventos WHERE id = $1`,
+        [evento_id]
+      );
+      if (evento.rows.length === 0) {
+        return res.status(404).json({ mensaje: "El evento no existe" });
+      }
+      if (new Date(evento.rows[0].termino) > new Date()) {
+        return res
+          .status(400)
+          .json({ mensaje: "Solo se puede calificar un evento que ya terminó" });
+      }
+
       const resultado = await pool.query(
         `INSERT INTO resenas (usuario_id, evento_id, calificacion, comentario)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT (usuario_id, evento_id)
-         DO UPDATE SET calificacion = $3, comentario = $4
+         DO UPDATE SET calificacion = $3,
+           comentario = COALESCE($4, resenas.comentario)
          RETURNING *`,
         [req.usuario.id, evento_id, calificacion, comentario || null]
       );
