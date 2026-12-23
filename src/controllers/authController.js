@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import pool from "../config/db.js";
@@ -166,4 +167,91 @@ export async function login(req, res) {
 // documentado como parte de la práctica.
 export async function logout(req, res) {
   return res.json({ mensaje: "Sesión cerrada. Elimina el token del lado del cliente." });
+}
+
+// -------------------------------------------------------
+// Vincular reloj
+// -------------------------------------------------------
+// Permisos que se copian al token del reloj (si el usuario los tiene).
+// Nada de administración: solo favoritos y reseñas.
+const PERMISOS_RELOJ = ["gestionar_favoritos", "crear_resena"];
+
+// POST /api/auth/reloj/codigo (requiere sesión)
+// Genera un código de 6 dígitos que vence en 5 minutos.
+export async function generarCodigoReloj(req, res) {
+  try {
+    // Un solo código activo por usuario; de paso borramos los vencidos.
+    await pool.query(
+      "DELETE FROM codigos_reloj WHERE usuario_id = $1 OR expira_en < NOW()",
+      [req.usuario.id]
+    );
+
+    // crypto.randomInt es aleatorio seguro (Math.random no lo es).
+    // Si el código ya lo tiene otra persona (muy raro), probamos otro.
+    for (let intento = 0; intento < 5; intento++) {
+      const codigo = crypto.randomInt(0, 1000000).toString().padStart(6, "0");
+      const resultado = await pool.query(
+        `INSERT INTO codigos_reloj (codigo, usuario_id, expira_en)
+         VALUES ($1, $2, NOW() + INTERVAL '5 minutes')
+         ON CONFLICT (codigo) DO NOTHING
+         RETURNING codigo, expira_en`,
+        [codigo, req.usuario.id]
+      );
+      if (resultado.rows.length > 0) {
+        return res.status(201).json(resultado.rows[0]);
+      }
+    }
+
+    return res.status(503).json({ error: "No se pudo generar el código, intenta de nuevo." });
+  } catch (error) {
+    console.error("Error al generar código del reloj:", error);
+    return res.status(500).json({ error: "Error al generar el código." });
+  }
+}
+
+// POST /api/auth/reloj/canjear (público, con rate limit)
+// El reloj manda el código y recibe un token de 30 días.
+export async function canjearCodigoReloj(req, res) {
+  try {
+    // Borrar y leer en una sola consulta hace que el código sirva una
+    // sola vez: si llegan dos canjes iguales a la vez, solo uno lo obtiene.
+    const resultado = await pool.query(
+      "DELETE FROM codigos_reloj WHERE codigo = $1 AND expira_en > NOW() RETURNING usuario_id",
+      [req.body.codigo]
+    );
+    if (resultado.rows.length === 0) {
+      return res.status(400).json({ error: "Código inválido o expirado." });
+    }
+
+    const usuarioResult = await pool.query(
+      "SELECT id, nombre, email, activo FROM usuarios WHERE id = $1",
+      [resultado.rows[0].usuario_id]
+    );
+    const usuario = usuarioResult.rows[0];
+    if (!usuario || !usuario.activo) {
+      return res.status(403).json({ error: "Esta cuenta está deshabilitada." });
+    }
+
+    const { permisos } = await obtenerRolesYPermisos(usuario.id);
+
+    // tipo: "reloj" hace que verificarToken solo lo acepte en
+    // /api/favoritos y /api/resenas.
+    const token = jwt.sign(
+      {
+        id: usuario.id,
+        nombre: usuario.nombre,
+        email: usuario.email,
+        roles: [],
+        permisos: permisos.filter((p) => PERMISOS_RELOJ.includes(p)),
+        tipo: "reloj",
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: "30d" }
+    );
+
+    return res.json({ token, usuario: { nombre: usuario.nombre } });
+  } catch (error) {
+    console.error("Error al canjear código del reloj:", error);
+    return res.status(500).json({ error: "Error al vincular el reloj." });
+  }
 }
