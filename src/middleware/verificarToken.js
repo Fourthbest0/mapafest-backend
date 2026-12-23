@@ -1,6 +1,8 @@
 import jwt from "jsonwebtoken";
 import pool from "../config/db.js";
 
+const RUTAS_PERMITIDAS_RELOJ = ["/api/favoritos", "/api/resenas"];
+
 // Se coloca antes de cualquier ruta protegida.
 // Revisa el header "Authorization: Bearer <token>".
 export async function verificarToken(req, res, next) {
@@ -14,6 +16,13 @@ export async function verificarToken(req, res, next) {
 
   try {
     const payload = jwt.verify(token, process.env.JWT_SECRET);
+
+    // El token del reloj (ver canjearCodigoReloj) solo sirve para
+    // favoritos y reseñas. req.baseUrl es donde está montado el router,
+    // ej. "/api/favoritos".
+    if (payload.tipo === "reloj" && !RUTAS_PERMITIDAS_RELOJ.includes(req.baseUrl)) {
+      return res.status(403).json({ error: "El token del reloj solo sirve para favoritos y reseñas." });
+    }
 
     // El JWT solo prueba que el token es válido y no expiró, pero su
     // contenido se armó una sola vez, al momento del login. Si a este

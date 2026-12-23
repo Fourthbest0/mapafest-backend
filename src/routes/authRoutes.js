@@ -1,8 +1,14 @@
 import { Router } from "express";
 import { body } from "express-validator";
-import { registro, login, logout } from "../controllers/authController.js";
+import {
+  registro,
+  login,
+  logout,
+  generarCodigoReloj,
+  canjearCodigoReloj,
+} from "../controllers/authController.js";
 import { verificarToken } from "../middleware/verificarToken.js";
-import { limiterLogin } from "../limiters.js";
+import { limiterLogin, limiterCanjeReloj } from "../limiters.js";
 import { validar } from "../middleware/validar.js";
 
 const router = Router();
@@ -36,6 +42,17 @@ router.post(
 );
 
 router.post("/logout", verificarToken, logout);
+
+// Vincular reloj: la web genera el código y el reloj lo canjea por un token.
+router.post("/reloj/codigo", verificarToken, generarCodigoReloj);
+
+router.post(
+  "/reloj/canjear",
+  limiterCanjeReloj,
+  body("codigo").matches(/^\d{6}$/).withMessage("El código debe tener 6 dígitos"),
+  validar,
+  canjearCodigoReloj
+);
 
 // Ruta de ejemplo para probar que el token funciona y ver qué trae adentro
 router.get("/perfil", verificarToken, (req, res) => {
