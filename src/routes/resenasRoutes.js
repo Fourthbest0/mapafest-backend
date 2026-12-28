@@ -97,14 +97,18 @@ router.post(
           .json({ mensaje: "Solo se puede calificar un evento que ya terminó" });
       }
 
+      // comentario: null/ausente = conservar el que ya existe (el reloj
+      // recalifica sin mandar comentario); "" = borrar el comentario;
+      // texto = actualizarlo. NULLIF convierte "" en NULL real.
       const resultado = await pool.query(
         `INSERT INTO resenas (usuario_id, evento_id, calificacion, comentario)
-         VALUES ($1, $2, $3, $4)
+         VALUES ($1, $2, $3, NULLIF($4::text, ''))
          ON CONFLICT (usuario_id, evento_id)
          DO UPDATE SET calificacion = $3,
-           comentario = COALESCE($4, resenas.comentario)
+           comentario = CASE WHEN $4 IS NULL THEN resenas.comentario
+                             ELSE NULLIF($4::text, '') END
          RETURNING *`,
-        [req.usuario.id, evento_id, calificacion, comentario || null]
+        [req.usuario.id, evento_id, calificacion, comentario ?? null]
       );
 
       res.status(201).json(resultado.rows[0]);
