@@ -318,7 +318,7 @@ router.get(
 
 // ============================================
 // GET /eventos/reloj - Público, para la app de Wear OS
-// Los próximos 5 eventos aprobados (de hoy en adelante), solo con los
+// Los próximos 5 eventos aprobados que aún no empiezan, solo con los
 // campos que muestra el reloj. Va ANTES de /:id por la misma razón que /mias.
 // ============================================
 router.get("/reloj", async (req, res) => {
@@ -326,7 +326,7 @@ router.get("/reloj", async (req, res) => {
     const resultado = await pool.query(
       `SELECT id, nombre, fecha_inicio, categoria
        FROM eventos
-       WHERE estado = 'aprobado' AND fecha_inicio >= CURRENT_DATE
+       WHERE estado = 'aprobado' AND fecha_inicio > NOW()
        ORDER BY fecha_inicio ASC
        LIMIT 5`
     );
