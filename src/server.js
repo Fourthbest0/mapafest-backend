@@ -8,6 +8,7 @@ import eventosRoutes from "./routes/eventosRoutes.js";
 import favoritosRoutes from "./routes/favoritosRoutes.js";
 import resenasRoutes from "./routes/resenasRoutes.js";
 import usuariosRoutes from "./routes/usuariosRoutes.js";
+import reportesRoutes from "./routes/reportesRoutes.js";
 import { limiterGlobal } from "./limiters.js";
 
 dotenv.config();
@@ -45,6 +46,7 @@ app.use("/api/eventos", eventosRoutes);
 app.use("/api/favoritos", favoritosRoutes);
 app.use("/api/resenas", resenasRoutes);
 app.use("/api/usuarios", usuariosRoutes);
+app.use("/api/reportes", reportesRoutes);
 
 // Manejo genérico de rutas no encontradas
 app.use((req, res) => {
